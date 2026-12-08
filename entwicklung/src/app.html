@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stadtmeisterschaft</title>
+<script>
+  (function () {
+    var t = null;
+    try { t = localStorage.getItem('stadtmeisterschaft.theme'); } catch (e) {}
+    if (!t) t = (window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+    document.documentElement.setAttribute('data-theme', t);
+  })();
+</script>
+<style>
+/*%%CSS%%*/
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <img id="brandLogo" alt="">
+    <div style="min-width:0">
+      <div class="t1" id="brandTitle"></div>
+      <div class="t2" id="brandSub"></div>
+    </div>
+  </div>
+  <nav class="tabs">
+    <button data-view="erfassung" class="active">Erfassung</button>
+    <button data-view="berichte">Berichte</button>
+    <button data-view="mitglieder">Mitglieder</button>
+    <button data-view="einstellungen">Einstellungen</button>
+  </nav>
+  <div class="spacer"></div>
+  <span class="backup-hint" id="backupHint"></span>
+  <button class="icon-btn" id="themeToggle" title="Hell/Dunkel umschalten" aria-label="Hell/Dunkel umschalten"></button>
+</header>
+
+<main>
+  <!-- ============ ERFASSUNG ============ -->
+  <section class="view active" id="view-erfassung">
+    <div class="stats" id="stats"></div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2 id="formTitle">Start erfassen</h2>
+        <span class="editing-banner hidden" id="editBanner"></span>
+        <div class="spacer"></div>
+        <span class="muted small">Enter speichert, Esc leert das Formular</span>
+      </div>
+      <form id="entryForm" autocomplete="off">
+        <div class="entry-grid">
+          <label class="f member-search">Schütze (Ausweisnr. oder Name)
+            <input id="fSearch" placeholder="z. B. 33300001 oder Thaler">
+            <div class="suggest hidden" id="suggest"></div>
+          </label>
+          <label class="f">Disziplin
+            <select id="fDisziplin"></select>
+          </label>
+          <label class="f">Klasse
+            <select id="fKlasse"></select>
+          </label>
+          <label class="f">Kartennr.
+            <input id="fKarte" inputmode="numeric">
+          </label>
+          <label class="f">Ringe
+            <input id="fRinge" inputmode="decimal">
+          </label>
+          <label class="f">Teiler
+            <input id="fTeiler" inputmode="decimal">
+          </label>
+          <label class="f">10er
+            <input id="fZ10" inputmode="numeric">
+          </label>
+          <label class="f">9er
+            <input id="fZ9" inputmode="numeric">
+          </label>
+          <label class="f">Datum
+            <input id="fDatum" type="date">
+          </label>
+        </div>
+        <div class="member-card" id="memberCard"><span class="muted">Noch kein Schütze gewählt.</span></div>
+        <details class="more" id="detailsMore">
+          <summary>Detailwertung (8er bis 1er, optional)</summary>
+          <div class="counts" id="countsGrid"></div>
+        </details>
+        <div class="form-foot">
+          <span class="punkte-preview" id="punktePreview"></span>
+          <div class="spacer"></div>
+          <button type="button" class="btn" id="btnNewMember">Neuen Schützen anlegen</button>
+          <button type="button" class="btn" id="btnReset">Leeren</button>
+          <button type="submit" class="btn primary" id="btnSave">Speichern</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>Erfasste Starts</h2>
+        <span class="muted small" id="entryCount"></span>
+      </div>
+      <div class="toolbar">
+        <input type="search" id="eSearch" placeholder="Suchen (Name, Nr., Verein, Karte) …">
+        <select id="eDisz"></select>
+        <select id="eStatus">
+          <option value="">Alle</option>
+          <option value="open">Ohne Ergebnis</option>
+          <option value="done">Mit Ergebnis</option>
+          <option value="unlocked">Nicht gesperrt</option>
+        </select>
+        <div class="spacer"></div>
+        <button class="btn small" id="btnLockAll" title="Alle Starts mit Ergebnis gegen Änderungen sperren">Alle mit Ergebnis sperren</button>
+      </div>
+      <div class="table-wrap" id="entryTableWrap"></div>
+    </div>
+  </section>
+
+  <!-- ============ BERICHTE ============ -->
+  <section class="view" id="view-berichte">
+    <div class="reports">
+      <div class="card">
+        <h2 style="margin-bottom:10px">Bericht wählen</h2>
+        <div class="report-list" id="reportList"></div>
+        <h3 style="margin:6px 0 8px">Filter</h3>
+        <div class="filters">
+          <label class="f">Disziplin <select id="rDisz"></select></label>
+          <label class="f">Klasse <select id="rKlasse"></select></label>
+          <label class="f">M/W <select id="rMW"><option value="">Alle</option><option value="M">Männlich</option><option value="W">Weiblich</option></select></label>
+          <label class="f">Verein <select id="rVerein"></select></label>
+          <label class="check" id="rGroupWrap"><input type="checkbox" id="rGroup" checked> Nach Disziplin und Klasse trennen</label>
+          <label class="f hidden" id="rTeamBaseWrap">Mannschaftswertung nach
+            <select id="rTeamBase"><option value="punkte">Punkten (Teiler + 150 − Ringe)</option><option value="ringe">Ringen</option></select>
+          </label>
+          <label class="check hidden" id="rTeamIncWrap"><input type="checkbox" id="rTeamInc" checked> Unvollständige Mannschaften zeigen</label>
+        </div>
+        <div class="btn-row" style="margin-top:16px">
+          <button class="btn primary" id="btnPdf">PDF speichern</button>
+          <button class="btn" id="btnPdfView">PDF ansehen / drucken</button>
+        </div>
+      </div>
+      <div class="card preview" id="reportPreview"></div>
+    </div>
+  </section>
+
+  <!-- ============ MITGLIEDER ============ -->
+  <section class="view" id="view-mitglieder">
+    <div class="card">
+      <div class="card-head">
+        <h2>Mitglieder</h2>
+        <span class="muted small" id="memberCount"></span>
+        <div class="spacer"></div>
+        <button class="btn primary" id="btnImport">Importieren (CSV / Excel)</button>
+        <button class="btn" id="btnAddMember">Mitglied hinzufügen</button>
+        <button class="btn" id="btnExportMembers">Als Excel exportieren</button>
+        <button class="btn danger" id="btnClearMembers">Alle löschen</button>
+        <input type="file" id="importFile" accept=".csv,.txt,.xlsx,.xls,.ods" class="hidden">
+      </div>
+      <div class="toolbar">
+        <input type="search" id="mSearch" placeholder="Suchen (Name, Nr., Verein) …">
+        <select id="mVerein"></select>
+      </div>
+      <div class="table-wrap" id="memberTableWrap"></div>
+    </div>
+  </section>
+
+  <!-- ============ EINSTELLUNGEN ============ -->
+  <section class="view" id="view-einstellungen">
+    <div class="settings-grid">
+      <div class="card">
+        <h2 style="margin-bottom:12px">Veranstaltung</h2>
+        <div class="form-rows">
+          <label class="f">Titel (erscheint auf allen Berichten)<input id="sTitel"></label>
+          <label class="f">Ausrichter / Untertitel<input id="sVeranstalter"></label>
+          <label class="f">Jahr der Meisterschaft (für die Klasseneinteilung)<input id="sJahr" type="number" min="1990" max="2100"></label>
+          <label class="f"><span>Punkteformel: Punkte = Teiler + Wert − Ringe (Wert)</span><input id="sBasis" type="number"></label>
+          <div class="logo-box">
+            <img id="sLogoImg" alt="Logo">
+            <div class="btn-row">
+              <button class="btn small" id="btnLogo">Logo ändern</button>
+              <button class="btn small" id="btnLogoDefault">Standardlogo</button>
+              <button class="btn small danger" id="btnLogoRemove">Kein Logo</button>
+              <input type="file" id="logoFile" accept="image/png,image/jpeg" class="hidden">
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2>Disziplinen</h2><div class="spacer"></div><button class="btn small" id="btnAddDisz">+ Disziplin</button></div>
+        <table class="data inline-table" id="diszTable"></table>
+        <p class="muted small">Die Mannschaftsgröße gibt an, wie viele beste Ergebnisse eines Vereins in die Mannschaftswertung eingehen.</p>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2>Klassen</h2><div class="spacer"></div><button class="btn small" id="btnAddKlasse">+ Klasse</button></div>
+        <table class="data inline-table" id="klassenTable"></table>
+        <p class="muted small">Die Klasse wird aus dem Alter im Meisterschaftsjahr berechnet. Ohne Altersangabe ist eine Klasse nur manuell wählbar.</p>
+      </div>
+
+
+      <div class="card">
+        <h2 style="margin-bottom:6px">Datensicherung</h2>
+        <p class="muted small" style="margin-top:0">Alle Daten werden bei jeder Änderung sofort im Browser gespeichert. Zusätzlich sichert die App alle 5 Minuten automatisch (siehe unten). Eine Sicherung als Datei, z. B. auf einem USB-Stick, schützt auch bei einem Rechnerdefekt.</p>
+        <div class="btn-row">
+          <button class="btn primary" id="btnBackup">Sicherung speichern</button>
+          <button class="btn" id="btnRestore">Sicherung laden</button>
+          <button class="btn" id="btnExportEntries">Ergebnisse als Excel</button>
+          <input type="file" id="restoreFile" accept=".json,application/json" class="hidden">
+        </div>
+        <div id="autoBox"></div>
+        <h3 style="margin:18px 0 6px">Neue Meisterschaft</h3>
+        <p class="muted small" style="margin-top:0">Löscht alle erfassten Starts. Mitglieder und Einstellungen bleiben erhalten.</p>
+        <div class="btn-row">
+          <button class="btn danger" id="btnNewSeason">Alle Starts löschen</button>
+          <button class="btn danger" id="btnResetAll">Alles zurücksetzen</button>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<dialog id="dlg"><div class="d-head" id="dlgHead"></div><div class="d-body" id="dlgBody"></div><div class="d-foot" id="dlgFoot"></div></dialog>
+<div id="toasts"></div>
+
+<script>/*%%XLSX%%*/</script>
+<script>/*%%JSPDF%%*/</script>
+<script>/*%%AUTOTABLE%%*/</script>
+<script>
+/*%%APP%%*/
+</script>
+</body>
+</html>
