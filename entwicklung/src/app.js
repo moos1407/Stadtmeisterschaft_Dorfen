@@ -144,6 +144,11 @@ function normalizeData(d) {
   const base = defaultData();
   const out = Object.assign(base, d);
   out.settings = Object.assign(defaultSettings(), d.settings || {});
+  // Ältere Daten ohne Teilerfaktor: Voreinstellung je Klasse/Disziplin ergänzen
+  (out.settings.klassen || []).forEach(k => {
+    if (!k.faktor || typeof k.faktor !== 'object') k.faktor = {};
+    (out.settings.disziplinen || []).forEach(dz => { const f = +k.faktor[dz.code]; if (!(f > 0)) k.faktor[dz.code] = defaultFaktor(k.name, dz.code); });
+  });
   delete out.settings.vereine; // Vereine kommen nur aus der Mitgliederliste
   out.members = Array.isArray(d.members) ? d.members : [];
   out.entries = Array.isArray(d.entries) ? d.entries : [];
@@ -177,6 +182,18 @@ function klasseFuer(geb) {
   const k = S().klassen.find(k => isNum(k.von) && age >= k.von && age <= (isNum(k.bis) ? k.bis : 999));
   return k ? k.name : '?';
 }
+/* Teilerfaktor je Klasse und Disziplin (Punkte = Teiler / Faktor + Wert − Ringe) */
+function defaultFaktor(klasse, code) {
+  const hm = /^(hm|hilfsmittel)$/i.test(String(klasse || '').trim());
+  if (code === 'LP') return hm ? 2.4 : 3.2;
+  if (code === 'LG') return hm ? 0.8 : 1;
+  return 1;
+}
+function teilerFaktor(klasse, code) {
+  const k = S().klassen.find(k => k.name === klasse);
+  const f = k && k.faktor ? +k.faktor[code] : NaN;
+  return f > 0 ? f : defaultFaktor(klasse, code);
+}
 function einlageFuer(kl) { const k = S().klassen.find(k => k.name === kl); return k ? (+k.einlage || 0) : 0; }
 function klassenNamen() { return S().klassen.map(k => k.name).filter(Boolean); }
 function diszName(code) { const d = S().disziplinen.find(d => d.code === code); return d ? d.name : code; }
@@ -187,9 +204,41 @@ function alleVereine() {
   return Array.from(set).sort(collator.compare);
 }
 
-/* Ergebnis-Berechnung (wie Excel: Punkte = Teiler + 150 − Ringe) */
+/* Ergebnis-Berechnung: Punkte = Teiler / Teilerfaktor + Wert (150) − Ringe */
 function hasResult(e) { return isNum(e.ringe) && isNum(e.teiler); }
-function punkte(e) { return hasResult(e) ? Math.round((e.teiler + (+S().basis || 0) - e.ringe) * 100) / 100 : null; }
+function punkte(e) { return hasResult(e) ? Math.round((e.teiler / teilerFaktor(e.klasse, e.disziplin) + (+S().basis || 0) - e.ringe)) : null; } // auf ganze Punkte gerundet
+function punkteCalcHtml(e) {
+  const fk = teilerFaktor(e.klasse, e.disziplin), basis = +S().basis || 0;
+  const geteilt = e.teiler / fk, roh = geteilt + basis - e.ringe;
+  const row = (op, label, val, cls = '') => `<div class="calc-row ${cls}"><span class="op">${op}</span><span class="lbl">${label}</span><span class="val">${val}</span></div>`;
+  return `<div class="calc-head"><b>${esc(e.nachname)}, ${esc(e.vorname)}</b><span class="muted">${esc(diszName(e.disziplin))} · Klasse ${esc(e.klasse)}</span></div>
+    ${row('', 'Teiler', fmtNum(e.teiler, 3))}
+    ${row('÷', `Teilerfaktor <span class="muted">(${esc(e.klasse)}, ${esc(e.disziplin)})</span>`, fmtNum(fk, 3))}
+    ${row('=', 'Teiler geteilt', fmtNum(geteilt, 2), 'sub')}
+    ${row('+', 'Wert', fmtNum(basis))}
+    ${row('−', 'Ringe', fmtNum(e.ringe, 3))}
+    ${row('=', 'Ergebnis', fmtNum(roh, 2), 'sub')}
+    <div class="calc-total"><span>Punkte (gerundet)</span><b>${fmtNum(punkte(e))}</b></div>`;
+}
+let calcPop = null;
+function closeCalc() { if (calcPop) { calcPop.remove(); calcPop = null; } }
+function openCalc(btn, e) {
+  closeCalc();
+  calcPop = document.createElement('div');
+  calcPop.className = 'calc-pop';
+  calcPop.setAttribute('role', 'dialog');
+  calcPop.innerHTML = `<button type="button" class="calc-close" title="Schließen" aria-label="Schließen">×</button>` + punkteCalcHtml(e);
+  document.body.appendChild(calcPop);
+  const r = btn.getBoundingClientRect(), w = calcPop.offsetWidth, h = calcPop.offsetHeight;
+  let left = Math.min(Math.max(8, r.right - w), window.innerWidth - w - 8);
+  let top = r.bottom + 6; if (top + h > window.innerHeight - 8) top = Math.max(8, r.top - h - 6);
+  calcPop.style.left = left + 'px'; calcPop.style.top = top + 'px';
+  calcPop.querySelector('.calc-close').onclick = closeCalc;
+}
+document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && calcPop) { ev.stopPropagation(); closeCalc(); } }, true);
+document.addEventListener('mousedown', ev => { if (calcPop && !calcPop.contains(ev.target) && !ev.target.closest('.pts-btn')) closeCalc(); });
+window.addEventListener('resize', closeCalc);
+document.addEventListener('scroll', ev => { if (calcPop && !calcPop.contains(ev.target)) closeCalc(); }, true);
 function ringeBerechnet(e) {
   const c = e.counts || {};
   let sum = 0, n = 0, any = false;
@@ -406,7 +455,7 @@ function updatePreview() {
     $('#fSchuss').value = rb ? rb.schuss : '';
   }
   let txt = '';
-  if (isNum(v.ringe) && isNum(v.teiler)) txt = `Punkte: <b>${fmtNum(punkte(v))}</b> <span class="small">(Teiler ${fmtNum(v.teiler)} + ${fmtNum(+S().basis)} − Ringe ${fmtNum(v.ringe)})</span>`;
+  if (isNum(v.ringe) && isNum(v.teiler)) { const fk = teilerFaktor(v.klasse, v.disziplin); txt = `Punkte: <b>${fmtNum(punkte(v))}</b> <span class="small">(Teiler ${fmtNum(v.teiler, 3)}${fk !== 1 ? ' / ' + fmtNum(fk, 3) : ''} + ${fmtNum(+S().basis)} − Ringe ${fmtNum(v.ringe, 3)})</span>`; }
   else txt = 'Punkte werden berechnet, sobald Ringe und Teiler eingetragen sind. Ohne Ergebnis wird der Start als Anmeldung gespeichert.';
   const cnt = Object.keys(v.counts).length;
   if (rb && cnt && isNum(v.ringe) && Math.round(rb.ringe) !== Math.round(v.ringe)) txt += ` <span class="badge err">Ringe (${fmtNum(v.ringe)}) ≠ berechnet (${fmtNum(rb.ringe)})</span>`;
@@ -586,7 +635,7 @@ function renderEntries() {
       <td class="num">${e.lfd}</td><td>${esc(e.nr)}</td><td class="keep"><b>${esc(e.nachname)}</b></td><td class="keep">${esc(e.vorname)}</td><td>${esc(e.verein)}</td>
       <td>${esc(e.geschlecht)}</td><td>${esc(e.klasse)}</td><td>${esc(e.disziplin)}</td><td class="num">${esc(e.karte)}</td>
       <td class="num keep">${fmtNum(e.ringe, 3)}</td><td class="num">${fmtNum(e.teiler, 3)}</td><td class="num">${fmtNum(e.z10)}</td><td class="num">${fmtNum(e.z9)}</td>
-      <td class="num keep"><b>${fmtNum(e.punkte)}</b></td><td class="num">${fmtEuro(e.einlage)}</td><td>${esc(fmtDate(e.datum))}</td>
+      <td class="num keep">${hasResult(e) ? `<button type="button" class="pts-btn" data-act="calc" title="Berechnung anzeigen">${fmtNum(e.punkte)}</button>` : ''}</td><td class="num">${fmtEuro(e.einlage)}</td><td>${esc(fmtDate(e.datum))}</td>
       <td>${hasResult(e) ? '<span class="badge ok">Ergebnis</span>' : '<span class="badge open">Anmeldung</span>'}</td>
       <td class="actions">
         <button class="icon-btn ${e.locked ? 'on' : ''}" data-act="lock" title="${e.locked ? 'Gesperrt – klicken zum Entsperren' : 'Gegen Änderungen sperren (Kartenschutz)'}">${e.locked ? ICON_LOCK : ICON_UNLOCK}</button>
@@ -607,6 +656,7 @@ $('#entryTableWrap').addEventListener('click', e => {
   if (!tr) return;
   const id = tr.dataset.id;
   if (btn) {
+    if (btn.dataset.act === 'calc') { const en = D.entries.find(x => x.id === id); if (en) { if (calcPop && calcPop.dataset.id === id) { closeCalc(); return; } openCalc(btn, enriched(en)); calcPop.dataset.id = id; } return; }
     if (btn.dataset.act === 'lock') toggleLock(id);
     if (btn.dataset.act === 'edit') editEntry(id);
     if (btn.dataset.act === 'del') deleteEntry(id);
@@ -953,31 +1003,57 @@ async function importDialog(fname, rows) {
    ========================================================= */
 const REPORTS = [
   { id: 'ringe', name: 'Ergebnisliste Ringe', desc: 'Ringe absteigend, bei Gleichstand 10er, dann 9er' },
-  { id: 'punkte', name: 'Ergebnisliste Punkte', desc: 'Punkte = Teiler + 150 − Ringe, aufsteigend' },
+  { id: 'punkte', name: 'Ergebnisliste Punkte', desc: 'Punkte = Teiler / Teilerfaktor + Wert − Ringe, aufsteigend' },
   { id: 'teilnehmer', name: 'Teilnehmerübersicht', desc: 'Nach Disziplin und Ringergebnis sortiert' },
   { id: 'mannschaft', name: 'Mannschaftswertung', desc: 'Summe der besten Schützen je Verein' },
-  { id: 'einlagen', name: 'Einlagen / Kasse', desc: 'Starts und Einlagen je Verein' }
+  { id: 'einlagen', name: 'Einlagen / Kasse', desc: 'Starts und Einlagen je Verein' },
+  { id: 'sieger', name: 'Siegerliste / Ehrungen', desc: 'Stadtmeister, beste Schüler, Jugend, Junioren, Dame/Herr, Vereine, Jüngste/Älteste' }
 ];
 let currentReport = 'ringe';
 function renderReportList() {
   $('#reportList').innerHTML = REPORTS.map(r => `<button data-r="${r.id}" class="${r.id === currentReport ? 'active' : ''}"><b>${esc(r.name)}</b><span class="d">${esc(r.desc)}</span></button>`).join('');
 }
 $('#reportList').addEventListener('click', e => { const b = e.target.closest('[data-r]'); if (b) { currentReport = b.dataset.r; renderReport(); } });
-['#rDisz', '#rKlasse', '#rMW', '#rVerein', '#rGroup', '#rTeamBase', '#rTeamInc'].forEach(id => $(id).addEventListener('change', renderReport));
+['#rDisz', '#rMW', '#rVerein', '#rGroup', '#rTeamBase', '#rTeamInc', '#rSiegerBase'].forEach(id => $(id).addEventListener('change', renderReport));
+
+/* Klassen-Filter mit Mehrfachauswahl */
+let reportKlassen = new Set();
+function renderKlassenFilter() {
+  const names = klassenNamen();
+  reportKlassen = new Set(names.filter(n => reportKlassen.has(n))); // Reihenfolge wie in den Einstellungen
+  const sel = [...reportKlassen];
+  $('#rKlasse .msel-txt').textContent = !sel.length ? 'Alle' : sel.length <= 3 ? sel.join(', ') : `${sel.length} Klassen`;
+  $('#rKlasse').title = sel.length ? sel.join(', ') : 'Alle Klassen';
+  $('#rKlassePanel').innerHTML = `<label class="check msel-all"><input type="checkbox" data-all ${sel.length ? '' : 'checked'}> Alle</label>` +
+    names.map(n => `<label class="check"><input type="checkbox" value="${esc(n)}" ${reportKlassen.has(n) ? 'checked' : ''}> ${esc(n)}</label>`).join('');
+}
+function toggleKlassenPanel(open) {
+  const p = $('#rKlassePanel'), o = open !== undefined ? open : p.classList.contains('hidden');
+  p.classList.toggle('hidden', !o); $('#rKlasse').setAttribute('aria-expanded', String(o));
+}
+$('#rKlasse').addEventListener('click', () => toggleKlassenPanel());
+$('#rKlassePanel').addEventListener('change', e => {
+  const cb = e.target; if (cb.type !== 'checkbox') return;
+  if (cb.hasAttribute('data-all')) reportKlassen.clear();
+  else if (cb.checked) reportKlassen.add(cb.value); else reportKlassen.delete(cb.value);
+  renderReport();
+});
+document.addEventListener('mousedown', e => { if (!e.target.closest('#rKlasseWrap')) toggleKlassenPanel(false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#rKlassePanel').classList.contains('hidden')) { toggleKlassenPanel(false); $('#rKlasse').focus(); } });
 
 function reportFilters() {
-  return { disz: $('#rDisz').value, klasse: $('#rKlasse').value, mw: $('#rMW').value, verein: $('#rVerein').value, group: $('#rGroup').checked, teamBase: $('#rTeamBase').value, teamInc: $('#rTeamInc').checked };
+  return { siegerBase: $('#rSiegerBase').value, disz: $('#rDisz').value, klassen: [...reportKlassen], mw: $('#rMW').value, verein: $('#rVerein').value, group: $('#rGroup').checked, teamBase: $('#rTeamBase').value, teamInc: $('#rTeamInc').checked };
 }
 function filterText(f, skip = []) {
   const p = [];
   if (f.disz && !skip.includes('disz')) p.push(diszName(f.disz));
-  if (f.klasse && !skip.includes('klasse')) p.push('Klasse ' + f.klasse);
+  if (f.klassen.length && !skip.includes('klasse')) p.push((f.klassen.length > 1 ? 'Klassen ' : 'Klasse ') + f.klassen.join(', '));
   if (f.mw && !skip.includes('mw')) p.push(f.mw === 'M' ? 'männlich' : 'weiblich');
   if (f.verein && !skip.includes('verein')) p.push(f.verein);
   return p.join(' · ');
 }
 function applyFilter(list, f, skip = []) {
-  return list.filter(e => (!f.disz || skip.includes('disz') || e.disziplin === f.disz) && (!f.klasse || skip.includes('klasse') || e.klasse === f.klasse) &&
+  return list.filter(e => (!f.disz || skip.includes('disz') || e.disziplin === f.disz) && (!f.klassen.length || skip.includes('klasse') || f.klassen.includes(e.klasse)) &&
     (!f.mw || skip.includes('mw') || e.geschlecht === f.mw) && (!f.verein || skip.includes('verein') || e.verein === f.verein));
 }
 function klassenOrder(k) { const i = klassenNamen().indexOf(k); return i < 0 ? 999 : i; }
@@ -1023,10 +1099,12 @@ function buildReport(id, f) {
     const c = cols(keys, id === 'ringe' ? 'ringe' : 'punkte');
     if (f.group) {
       // Für Punkte nur nach Disziplin trennen (Excel: "Adler"-Wertung), für Ringe nach Disziplin und Klasse
-      const keyFn = id === 'ringe' ? e => e.disziplin + '|' + e.klasse : e => e.disziplin + '|';
+      // Mehrere gewählte Klassen werden gemeinsam gewertet
+      const joint = f.klassen.length > 1 ? f.klassen.join(' + ') : null;
+      const keyFn = id === 'ringe' ? e => e.disziplin + '|' + (joint || e.klasse) : e => e.disziplin + '|';
       groupBy(list, keyFn, sortDK).forEach(([k, l]) => {
         const [d, kl] = k.split('|');
-        rep.sections.push({ heading: diszName(d) + (kl ? ' – Klasse ' + kl : ''), columns: c, rows: ranked(l, cmp) });
+        rep.sections.push({ heading: diszName(d) + (kl ? (kl === joint ? ' – Klassen ' : ' – Klasse ') + kl : ''), columns: c, rows: ranked(l, cmp) });
       });
     } else rep.sections.push({ columns: c, rows: ranked(list, cmp) });
     if (!list.length) rep.empty = 'Keine Ergebnisse für diese Auswahl vorhanden.';
@@ -1052,7 +1130,7 @@ function buildReport(id, f) {
       const teams = groupBy(list.filter(e => e.disziplin === d.code && e.verein), e => e.verein, collator.compare).map(([verein, l]) => {
         const best = l.slice().sort(cmp).slice(0, n);
         const sum = best.reduce((s, e) => s + (base === 'ringe' ? e.ringe : e.punkte), 0);
-        return { verein, best, sum: Math.round(sum * 100) / 100, complete: best.length >= n, z10: best.reduce((s, e) => s + z(e.z10), 0), z9: best.reduce((s, e) => s + z(e.z9), 0) };
+        return { verein, best, sum: Math.round(sum), complete: best.length >= n, z10: best.reduce((s, e) => s + z(e.z10), 0), z9: best.reduce((s, e) => s + z(e.z9), 0) };
       }).filter(t => (f.teamInc || t.complete) && (!f.verein || t.verein === f.verein || !f.verein));
       const tc = (a, b) => (b.complete - a.complete) || (base === 'ringe' ? b.sum - a.sum : a.sum - b.sum) || (b.z10 - a.z10) || (b.z9 - a.z9);
       teams.sort(tc);
@@ -1093,20 +1171,82 @@ function buildReport(id, f) {
     });
     if (!list.length) rep.empty = 'Keine Starts für diese Auswahl vorhanden.';
   }
+  if (id === 'sieger') buildSieger(all, f, rep);
   return rep;
+}
+
+/* Siegerliste: Klassengruppen werden über die Klassennamen erkannt */
+const SIEGER_GRUPPEN = [
+  { key: 'schueler', label: 'Schüler', re: /^(schlr|sch(ü|ue)l)/i },
+  { key: 'jugend', label: 'Jugend', re: /^jug/i },
+  { key: 'junioren', label: 'Junioren', re: /^jun/i },
+  { key: 'hm', label: 'mit Hilfsmittel', re: /^(hm|hilfsmittel)$/i }
+];
+function klassenGruppe(kl) { const g = SIEGER_GRUPPEN.find(g => g.re.test(String(kl || '').trim())); return g ? g.key : 'erwachsene'; }
+function buildSieger(all, f, rep) {
+  rep.filter = '';
+  const res = all.filter(hasResult);
+  if (!res.length) { rep.empty = 'Noch keine Ergebnisse vorhanden.'; return; }
+  const mode = f.siegerBase || 'vorlage';
+  // Vorlage: Klassenwertungen nach Ringen, Stadtmeister nach Punkten (wie die beiden Ergebnislisten der Excel)
+  const baseFor = isMeister => mode === 'ringe' ? 'ringe' : mode === 'punkte' ? 'punkte' : (isMeister ? 'punkte' : 'ringe');
+  const colsFor = base => cols(base === 'ringe'
+    ? ['platz', 'name', 'vorname', 'verein', 'klasse', 'ringe', 'z10', 'z9', 'punkte']
+    : ['platz', 'name', 'vorname', 'verein', 'klasse', 'punkte', 'teiler', 'ringe', 'z10'], base);
+  const top = (list, base, n) => ranked(list, base === 'ringe' ? cmpRinge : cmpPunkte).filter(e => e.platz <= n);
+  const add = (heading, list, base, n, emptyTxt) => {
+    const rows = top(list, base, n);
+    rep.sections.push({ heading: `${heading} (nach ${base === 'ringe' ? 'Ringen' : 'Punkten'})`, columns: colsFor(base), rows, empty: rows.length ? null : (emptyTxt || 'Keine Ergebnisse.') });
+  };
+  const diszs = S().disziplinen;
+  diszs.forEach(d => {
+    const l = res.filter(e => e.disziplin === d.code);
+    add(`Stadtmeister ${d.name}`, l.filter(e => klassenGruppe(e.klasse) !== 'hm'), baseFor(true), 1);
+  });
+  diszs.forEach(d => add(`Stadtmeister ${d.name} mit Hilfsmittel`, res.filter(e => e.disziplin === d.code && klassenGruppe(e.klasse) === 'hm'), baseFor(true), 1));
+  [['schueler', 'Die 3 besten Schüler'], ['jugend', 'Die 3 besten Jugendschützen'], ['junioren', 'Die 3 besten Junioren']].forEach(([g, t]) =>
+    diszs.forEach(d => add(`${t} – ${d.name}`, res.filter(e => e.disziplin === d.code && klassenGruppe(e.klasse) === g), baseFor(false), 3)));
+  [['W', 'Beste Dame'], ['M', 'Bester Herr']].forEach(([mw, t]) =>
+    diszs.forEach(d => add(`${t} – ${d.name}`, res.filter(e => e.disziplin === d.code && e.geschlecht === mw && klassenGruppe(e.klasse) === 'erwachsene'), baseFor(false), 1)));
+  // Vereine nach Einlagen
+  const vs = groupBy(all.filter(e => e.verein), e => e.verein, collator.compare).map(([v, l]) => ({
+    verein: v, einlage: l.reduce((s, e) => s + (+e.einlage || 0), 0), starts: l.length, personen: new Set(l.map(e => String(e.nr))).size
+  }));
+  const vc = (a, b) => (b.einlage - a.einlage) || (b.starts - a.starts);
+  vs.sort(vc);
+  let p = 0; vs.forEach((v, i) => { if (i === 0 || vc(vs[i - 1], v) !== 0) p = i + 1; v.platz = p; });
+  const vrows = vs.filter(v => v.platz <= 3).map(v => ({ c: [v.platz + '.', v.verein, String(v.personen), String(v.starts), fmtEuro(v.einlage)] }));
+  rep.sections.push({ heading: 'Die 3 teilnehmerstärksten Vereine (nach Einlagen)', raw: true, rows: vrows, empty: vrows.length ? null : 'Keine Vereine.',
+    columns: [{ label: 'Pl.', align: 'right', w: 12 }, { label: 'Verein' }, { label: 'Schützen', align: 'right', w: 22 }, { label: 'Starts', align: 'right', w: 18 }, { label: 'Einlagen', align: 'right', w: 28 }] });
+  // Jüngste/älteste Teilnehmer (je Person einmal)
+  const pers = new Map();
+  res.forEach(e => { if (/^\d{4}-\d{2}-\d{2}/.test(e.geb || '') && !pers.has(String(e.nr))) pers.set(String(e.nr), e); });
+  const pl = Array.from(pers.values());
+  const prow = (t, e) => ({ c: [t, `${e.nachname}, ${e.vorname}`, e.verein || '', e.klasse || '', fmtDate(e.geb), String((+S().jahr) - birthYear(e.geb))] });
+  const prows = [];
+  if (pl.length) {
+    const minG = pl.reduce((m, e) => e.geb > m ? e.geb : m, ''), maxG = pl.reduce((m, e) => e.geb < m ? e.geb : m, '9999');
+    pl.filter(e => e.geb.slice(0, 10) === minG.slice(0, 10)).forEach(e => prows.push(prow('Jüngste/r', e)));
+    pl.filter(e => e.geb.slice(0, 10) === maxG.slice(0, 10)).forEach(e => prows.push(prow('Älteste/r', e)));
+  }
+  rep.sections.push({ heading: 'Jüngste und älteste Teilnehmer', raw: true, rows: prows, empty: prows.length ? null : 'Keine Geburtsdaten vorhanden.',
+    columns: [{ label: '', w: 22 }, { label: 'Name' }, { label: 'Verein' }, { label: 'Klasse', w: 22 }, { label: 'Geburtsdatum', w: 26 }, { label: `Alter ${S().jahr}`, align: 'right', w: 20 }] });
 }
 function cellValues(sec, row) { return sec.raw ? row.c : sec.columns.map(c => { const v = c.get(row); return v == null ? '' : String(v); }); }
 
 function renderReport() {
   renderReportList();
   fillSelect($('#rDisz'), S().disziplinen.map(d => ({ value: d.code, label: `${d.code} – ${d.name}` })), { all: 'Alle' });
-  fillSelect($('#rKlasse'), klassenNamen(), { all: 'Alle' });
+  renderKlassenFilter();
   fillSelect($('#rVerein'), alleVereine(), { all: 'Alle' });
   const isTeam = currentReport === 'mannschaft';
   $('#rGroupWrap').classList.toggle('hidden', !['ringe', 'punkte'].includes(currentReport));
   $('#rGroupWrap').lastChild.textContent = currentReport === 'punkte' ? ' Nach Disziplin trennen' : ' Nach Disziplin und Klasse trennen';
   $('#rTeamBaseWrap').classList.toggle('hidden', !isTeam);
   $('#rTeamIncWrap').classList.toggle('hidden', !isTeam);
+  const isSieger = currentReport === 'sieger';
+  $('#rSiegerBaseWrap').classList.toggle('hidden', !isSieger);
+  ['#rDisz', '#rKlasse', '#rMW', '#rVerein'].forEach(id => $(id).closest('.f').classList.toggle('hidden', isSieger));
   const f = reportFilters();
   const rep = buildReport(currentReport, f);
   const logo = S().logo ? `<img src="${S().logo}" alt="">` : '';
@@ -1234,6 +1374,7 @@ function renderSettings() {
   $('#sVeranstalter').value = S().veranstalter || '';
   $('#sJahr').value = S().jahr || '';
   $('#sBasis').value = S().basis;
+  updateBasisLabel();
   $('#sLogoImg').src = S().logo || '';
   $('#sLogoImg').classList.toggle('hidden', !S().logo);
   renderDiszTable();
@@ -1250,8 +1391,8 @@ function renderDiszTable() {
     S().disziplinen.map((d, i) => `<tr data-i="${i}"><td><input data-k="code" value="${esc(d.code)}" style="width:58px"></td><td><input data-k="name" value="${esc(d.name)}"></td><td><input data-k="mannschaft" type="number" min="0" value="${esc(d.mannschaft)}" style="width:80px"></td><td class="actions"><button class="icon-btn" data-del title="Entfernen">${ICON_DEL}</button></td></tr>`).join('')}</tbody>`;
 }
 function renderKlassenTable() {
-  $('#klassenTable').innerHTML = `<thead><tr><th>Klasse</th><th>Alter von</th><th>Alter bis</th><th>Einlage €</th><th>Jahrgänge ${esc(S().jahr)}</th><th></th></tr></thead><tbody>${
-    S().klassen.map((k, i) => `<tr data-i="${i}"><td><input data-k="name" value="${esc(k.name)}" style="width:100px"></td><td><input data-k="von" type="number" min="0" value="${esc(isNum(k.von) ? k.von : '')}" style="width:58px"></td><td><input data-k="bis" type="number" min="0" value="${esc(isNum(k.bis) ? k.bis : '')}" style="width:58px"></td><td><input data-k="einlage" inputmode="decimal" value="${esc(fmtNum(k.einlage))}" style="width:58px"></td><td class="muted small">${esc(jahrgangText(k))}</td><td class="actions"><button class="icon-btn" data-del title="Entfernen">${ICON_DEL}</button></td></tr>`).join('')}</tbody>`;
+  $('#klassenTable').innerHTML = `<thead><tr><th>Klasse</th><th>Alter von</th><th>Alter bis</th><th>Einlage €</th>${S().disziplinen.map(d => `<th title="Punkte = Teiler / Teilerfaktor + Wert − Ringe">Teilerfaktor ${esc(d.code)}</th>`).join('')}<th>Jahrgänge ${esc(S().jahr)}</th><th></th></tr></thead><tbody>${
+    S().klassen.map((k, i) => `<tr data-i="${i}"><td><input data-k="name" value="${esc(k.name)}" style="width:100px"></td><td><input data-k="von" type="number" min="0" value="${esc(isNum(k.von) ? k.von : '')}" style="width:58px"></td><td><input data-k="bis" type="number" min="0" value="${esc(isNum(k.bis) ? k.bis : '')}" style="width:58px"></td><td><input data-k="einlage" inputmode="decimal" value="${esc(fmtNum(k.einlage))}" style="width:58px"></td>${S().disziplinen.map(d => `<td><input data-k="faktor" data-code="${esc(d.code)}" inputmode="decimal" value="${esc(fmtNum(teilerFaktor(k.name, d.code), 3))}" style="width:58px"></td>`).join('')}<td class="muted small">${esc(jahrgangText(k))}</td><td class="actions"><button class="icon-btn" data-del title="Entfernen">${ICON_DEL}</button></td></tr>`).join('')}</tbody>`;
 }
 function settingsChanged() { save(); renderBrand(); refreshFormSelects(); renderStats(); }
 $('#sTitel').addEventListener('change', e => { S().titel = e.target.value.trim(); settingsChanged(); });
@@ -1265,7 +1406,9 @@ $('#sJahr').addEventListener('change', async e => {
     open.forEach(x => { x.klasse = klasseFuer(x.geb); x.einlage = einlageFuer(x.klasse); }); save(); renderEntries();
   }
 });
-$('#sBasis').addEventListener('change', e => { const v = parseNum(e.target.value); if (isNum(v)) { S().basis = v; settingsChanged(); } });
+function updateBasisLabel(v) { $('#sBasisLabel').textContent = `Adlerserie Punkteformel: Punkte = Teiler / Teilerfaktor + ${fmtNum(isNum(v) ? v : (+S().basis || 0))} − Ringe`; }
+$('#sBasis').addEventListener('input', e => { const v = parseNum(e.target.value); updateBasisLabel(isNum(v) ? v : undefined); });
+$('#sBasis').addEventListener('change', e => { const v = parseNum(e.target.value); if (isNum(v)) { S().basis = v; settingsChanged(); } updateBasisLabel(); });
 $('#diszTable').addEventListener('change', e => {
   const tr = e.target.closest('tr[data-i]'); if (!tr) return;
   const d = S().disziplinen[+tr.dataset.i], k = e.target.dataset.k;
@@ -1274,19 +1417,20 @@ $('#diszTable').addEventListener('change', e => {
     if (!nv) { e.target.value = d.code; return; }
     const old = d.code;
     D.entries.forEach(x => { if (x.disziplin === old) x.disziplin = nv; });
+    S().klassen.forEach(kl => { if (kl.faktor && old in kl.faktor) { kl.faktor[nv] = kl.faktor[old]; delete kl.faktor[old]; } });
     d.code = nv;
   } else if (k === 'mannschaft') d.mannschaft = parseInt(e.target.value, 10) || 0;
   else d[k] = e.target.value.trim();
-  settingsChanged(); renderDiszTable();
+  settingsChanged(); renderDiszTable(); renderKlassenTable();
 });
 $('#diszTable').addEventListener('click', async e => {
   if (!e.target.closest('[data-del]')) return;
   const i = +e.target.closest('tr').dataset.i, d = S().disziplinen[i];
   const n = D.entries.filter(x => x.disziplin === d.code).length;
   if (n) { toast(`${d.code} wird von ${n} Start(s) verwendet und kann nicht entfernt werden.`, true); return; }
-  S().disziplinen.splice(i, 1); settingsChanged(); renderDiszTable();
+  S().disziplinen.splice(i, 1); settingsChanged(); renderDiszTable(); renderKlassenTable();
 });
-$('#btnAddDisz').onclick = () => { S().disziplinen.push({ code: 'NEU' + (S().disziplinen.length + 1), name: 'Neue Disziplin', mannschaft: 5 }); settingsChanged(); renderDiszTable(); };
+$('#btnAddDisz').onclick = () => { S().disziplinen.push({ code: 'NEU' + (S().disziplinen.length + 1), name: 'Neue Disziplin', mannschaft: 5 }); settingsChanged(); renderDiszTable(); renderKlassenTable(); };
 $('#klassenTable').addEventListener('change', e => {
   const tr = e.target.closest('tr[data-i]'); if (!tr) return;
   const k = S().klassen[+tr.dataset.i], key = e.target.dataset.k;
@@ -1294,6 +1438,13 @@ $('#klassenTable').addEventListener('change', e => {
     const nv = e.target.value.trim(); if (!nv) { e.target.value = k.name; return; }
     D.entries.forEach(x => { if (x.klasse === k.name) x.klasse = nv; }); k.name = nv;
   } else if (key === 'einlage') { const v = parseNum(e.target.value); k.einlage = isNum(v) ? v : 0; }
+  else if (key === 'faktor') {
+    const v = parseNum(e.target.value), code = e.target.dataset.code;
+    if (!isNum(v) || v <= 0) { toast('Teilerfaktor muss eine Zahl größer als 0 sein (z. B. 3,2).', true); e.target.value = fmtNum(teilerFaktor(k.name, code), 3); return; }
+    if (!k.faktor || typeof k.faktor !== 'object') k.faktor = {};
+    k.faktor[code] = v;
+    settingsChanged(); renderKlassenTable(); renderEntries(); return;
+  }
   else { const v = parseInt(e.target.value, 10); k[key] = isNaN(v) ? null : v; }
   settingsChanged(); renderKlassenTable();
 });
@@ -1304,7 +1455,7 @@ $('#klassenTable').addEventListener('click', e => {
   if (n) { toast(`Klasse ${k.name} wird von ${n} Start(s) verwendet und kann nicht entfernt werden.`, true); return; }
   S().klassen.splice(i, 1); settingsChanged(); renderKlassenTable();
 });
-$('#btnAddKlasse').onclick = () => { S().klassen.push({ name: 'Neu', von: null, bis: null, einlage: 6 }); settingsChanged(); renderKlassenTable(); };
+$('#btnAddKlasse').onclick = () => { S().klassen.push({ name: 'Neu', von: null, bis: null, einlage: 6, faktor: Object.fromEntries(S().disziplinen.map(d => [d.code, defaultFaktor('', d.code)])) }); settingsChanged(); renderKlassenTable(); };
 
 $('#btnLogo').onclick = () => { $('#logoFile').value = ''; $('#logoFile').click(); };
 $('#logoFile').addEventListener('change', () => {
@@ -1358,7 +1509,7 @@ $('#restoreFile').addEventListener('change', async () => {
 $('#btnExportEntries').onclick = () => {
   const rows = D.entries.map(enriched).sort((a, b) => a.lfd - b.lfd).map(e => ({
     'Nr.': e.lfd, Ausweisnr: e.nr, Verein: e.verein, Name: e.nachname, Vorname: e.vorname, 'M/W': e.geschlecht, Geburtsdatum: fmtDate(e.geb),
-    Klasse: e.klasse, Disziplin: e.disziplin, Einlage: e.einlage, Kartennr: e.karte, Ringe: e.ringe, Teiler: e.teiler, '10er': e.z10, '9er': e.z9,
+    Klasse: e.klasse, Disziplin: e.disziplin, Einlage: e.einlage, Kartennr: e.karte, Ringe: e.ringe, Teiler: e.teiler, Teilerfaktor: teilerFaktor(e.klasse, e.disziplin), '10er': e.z10, '9er': e.z9,
     '8er': (e.counts || {})[8], '7er': (e.counts || {})[7], '6er': (e.counts || {})[6], '5er': (e.counts || {})[5], '4er': (e.counts || {})[4], '3er': (e.counts || {})[3], '2er': (e.counts || {})[2], '1er': (e.counts || {})[1],
     Punkte: e.punkte, Datum: fmtDate(e.datum), Gesperrt: e.locked ? 'ja' : ''
   }));
@@ -1379,9 +1530,9 @@ $('#btnResetAll').onclick = async () => {
 
 
 /* =========================================================
-   AUTOMATISCHE SICHERUNG (alle 5 Minuten)
+   AUTOMATISCHE SICHERUNG (alle 15 Minuten)
    ========================================================= */
-const AUTO_MS = 5 * 60 * 1000;
+const AUTO_MS = 15 * 60 * 1000;
 const SNAP_MAX = 12;
 const canFile = typeof window.showSaveFilePicker === 'function';
 let autoHandle = null, autoState = 'off', lastAutoSaved = 0, lastAutoChanges = -1;
@@ -1477,12 +1628,12 @@ async function renderAutoBox() {
   const last = lastAutoSaved ? new Date(lastAutoSaved).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) : null;
   let fileHtml;
   if (!canFile) fileHtml = '<p class="muted small">Dieser Browser kann nicht selbständig in eine Datei schreiben (nur Chrome und Edge können das). Die automatischen Wiederherstellungspunkte unten funktionieren trotzdem. Für eine Sicherung außerhalb des Browsers bitte „Sicherung speichern“ verwenden.</p>';
-  else if (autoState === 'on') fileHtml = `<p class="small"><span class="badge ok">aktiv</span> Schreibt alle 5 Minuten bei Änderungen in <b>${esc(autoHandle.name)}</b>${last ? ` · zuletzt ${last} Uhr` : ''}</p><div class="btn-row"><button class="btn small" data-auto="choose">Andere Datei wählen</button><button class="btn small danger" data-auto="stop">Beenden</button></div>`;
+  else if (autoState === 'on') fileHtml = `<p class="small"><span class="badge ok">aktiv</span> Schreibt alle 15 Minuten bei Änderungen in <b>${esc(autoHandle.name)}</b>${last ? ` · zuletzt ${last} Uhr` : ''}</p><div class="btn-row"><button class="btn small" data-auto="choose">Andere Datei wählen</button><button class="btn small danger" data-auto="stop">Beenden</button></div>`;
   else if (autoState === 'paused') fileHtml = `<p class="small"><span class="badge open">pausiert</span> Nach dem Neustart des Browsers muss die automatische Sicherung in <b>${esc(autoHandle.name)}</b> einmal bestätigt werden.</p><div class="btn-row"><button class="btn small primary" data-auto="resume">Fortsetzen</button><button class="btn small danger" data-auto="stop">Beenden</button></div>`;
-  else fileHtml = '<p class="muted small">Wähle einmal eine Datei (z. B. auf einem USB-Stick oder im Dokumente-Ordner). Danach schreibt die App alle 5 Minuten bei Änderungen automatisch hinein.</p><div class="btn-row"><button class="btn small primary" data-auto="choose">Sicherungsdatei wählen</button></div>';
+  else fileHtml = '<p class="muted small">Wähle einmal eine Datei (z. B. auf einem USB-Stick oder im Dokumente-Ordner). Danach schreibt die App alle 15 Minuten bei Änderungen automatisch hinein.</p><div class="btn-row"><button class="btn small primary" data-auto="choose">Sicherungsdatei wählen</button></div>';
   box.innerHTML = `<h3 style="margin:18px 0 6px">Automatische Sicherung in Datei</h3>${fileHtml}
     <h3 style="margin:18px 0 6px">Wiederherstellungspunkte</h3>
-    <p class="muted small" style="margin-top:0">Alle 5 Minuten wird bei Änderungen ein Wiederherstellungspunkt im Browser angelegt (die letzten ${SNAP_MAX} bleiben erhalten).</p>
+    <p class="muted small" style="margin-top:0">Alle 15 Minuten wird bei Änderungen ein Wiederherstellungspunkt im Browser angelegt (die letzten ${SNAP_MAX} bleiben erhalten).</p>
     ${snaps.length ? `<table class="data"><thead><tr><th>Zeitpunkt</th><th class="num">Mitglieder</th><th class="num">Starts</th><th></th></tr></thead><tbody>${snaps.map(sn => `<tr><td>${esc(new Date(sn.ts).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }))}</td><td class="num">${sn.members}</td><td class="num">${sn.entries}</td><td class="actions"><button class="btn small" data-snap="${sn.ts}">Wiederherstellen</button></td></tr>`).join('')}</tbody></table>` : '<p class="muted small">Noch keine Wiederherstellungspunkte.</p>'}`;
 }
 document.addEventListener('click', async e => {

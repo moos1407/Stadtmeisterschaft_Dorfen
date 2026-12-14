@@ -8,7 +8,7 @@
   (function () {
     var t = null;
     try { t = localStorage.getItem('stadtmeisterschaft.theme'); } catch (e) {}
-    if (!t) t = (window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+    if (t !== 'dark') t = 'light'; // Standard: heller Modus
     document.documentElement.setAttribute('data-theme', t);
   })();
 </script>
@@ -124,12 +124,18 @@
         <h3 style="margin:6px 0 8px">Filter</h3>
         <div class="filters">
           <label class="f">Disziplin <select id="rDisz"></select></label>
-          <label class="f">Klasse <select id="rKlasse"></select></label>
+          <div class="f msel" id="rKlasseWrap"><span>Klasse</span>
+            <button type="button" class="msel-btn" id="rKlasse" aria-haspopup="true" aria-expanded="false"><span class="msel-txt">Alle</span><span class="msel-caret">▾</span></button>
+            <div class="msel-panel hidden" id="rKlassePanel" role="menu"></div>
+          </div>
           <label class="f">M/W <select id="rMW"><option value="">Alle</option><option value="M">Männlich</option><option value="W">Weiblich</option></select></label>
           <label class="f">Verein <select id="rVerein"></select></label>
           <label class="check" id="rGroupWrap"><input type="checkbox" id="rGroup" checked> Nach Disziplin und Klasse trennen</label>
           <label class="f hidden" id="rTeamBaseWrap">Mannschaftswertung nach
-            <select id="rTeamBase"><option value="punkte">Punkten (Teiler + 150 − Ringe)</option><option value="ringe">Ringen</option></select>
+            <select id="rTeamBase"><option value="punkte">Punkten (Teiler / Faktor + Wert − Ringe)</option><option value="ringe">Ringen</option></select>
+          </label>
+          <label class="f hidden" id="rSiegerBaseWrap">Wertung
+            <select id="rSiegerBase"><option value="vorlage">Klassen nach Ringen, Stadtmeister nach Punkten</option><option value="ringe">Alles nach Ringen</option><option value="punkte">Alles nach Punkten</option></select>
           </label>
           <label class="check hidden" id="rTeamIncWrap"><input type="checkbox" id="rTeamInc" checked> Unvollständige Mannschaften zeigen</label>
         </div>
@@ -172,7 +178,7 @@
           <label class="f">Titel (erscheint auf allen Berichten)<input id="sTitel"></label>
           <label class="f">Ausrichter / Untertitel<input id="sVeranstalter"></label>
           <label class="f">Jahr der Meisterschaft (für die Klasseneinteilung)<input id="sJahr" type="number" min="1990" max="2100"></label>
-          <label class="f"><span>Punkteformel: Punkte = Teiler + Wert − Ringe (Wert)</span><input id="sBasis" type="number"></label>
+          <label class="f"><span id="sBasisLabel">Adlerserie Punkteformel: Punkte = Teiler / Teilerfaktor + 150 − Ringe</span><input id="sBasis" type="number"></label>
           <div class="logo-box">
             <img id="sLogoImg" alt="Logo">
             <div class="btn-row">
@@ -191,16 +197,16 @@
         <p class="muted small">Die Mannschaftsgröße gibt an, wie viele beste Ergebnisse eines Vereins in die Mannschaftswertung eingehen.</p>
       </div>
 
-      <div class="card">
+      <div class="card span-all">
         <div class="card-head"><h2>Klassen</h2><div class="spacer"></div><button class="btn small" id="btnAddKlasse">+ Klasse</button></div>
         <table class="data inline-table" id="klassenTable"></table>
-        <p class="muted small">Die Klasse wird aus dem Alter im Meisterschaftsjahr berechnet. Ohne Altersangabe ist eine Klasse nur manuell wählbar.</p>
+        <p class="muted small">Die Klasse wird aus dem Alter im Meisterschaftsjahr berechnet. Ohne Altersangabe ist eine Klasse nur manuell wählbar. Teilerfaktor: Punkte = Teiler / Teilerfaktor + Wert − Ringe (Standard 1,0; Luftpistole 3,2, mit Hilfsmittel LP 2,4 / LG 0,8).</p>
       </div>
 
 
       <div class="card">
         <h2 style="margin-bottom:6px">Datensicherung</h2>
-        <p class="muted small" style="margin-top:0">Alle Daten werden bei jeder Änderung sofort im Browser gespeichert. Zusätzlich sichert die App alle 5 Minuten automatisch (siehe unten). Eine Sicherung als Datei, z. B. auf einem USB-Stick, schützt auch bei einem Rechnerdefekt.</p>
+        <p class="muted small" style="margin-top:0">Alle Daten werden bei jeder Änderung sofort im Browser gespeichert. Zusätzlich sichert die App alle 15 Minuten automatisch (siehe unten). Eine Sicherung als Datei, z. B. auf einem USB-Stick, schützt auch bei einem Rechnerdefekt.</p>
         <div class="btn-row">
           <button class="btn primary" id="btnBackup">Sicherung speichern</button>
           <button class="btn" id="btnRestore">Sicherung laden</button>

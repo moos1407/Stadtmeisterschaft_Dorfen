@@ -222,6 +222,7 @@ table.data td.actions { width: 1%; text-align: right; padding: 2px 4px; }
 /* Settings */
 .settings-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(480px, 1fr)); gap: 18px; }
 .settings-grid .card { margin-bottom: 0; }
+.settings-grid .span-all { grid-column: 1 / -1; }
 .form-rows { display: grid; gap: 10px; }
 .inline-table input { width: 100%; padding: 5px 7px; }
 .settings-grid .card { overflow-x: auto; }
@@ -260,3 +261,31 @@ dialog .d-foot { padding: 12px 18px; border-top: 1px solid var(--border); displa
   .topbar { flex-wrap: wrap; }
   .backup-hint { display: none; }
 }
+
+/* Punkte-Berechnung (Klick auf Punkte in der Startliste) */
+.pts-btn { font: inherit; font-weight: 700; color: inherit; background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 1px 7px; margin: -2px -7px; cursor: pointer; }
+.pts-btn:hover, .pts-btn:focus-visible { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); outline: none; }
+.calc-pop { position: fixed; z-index: 1000; min-width: 270px; max-width: 340px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 8px 28px rgba(0,0,0,.22); padding: 14px 16px 12px; font-size: 13.5px; }
+.calc-pop .calc-close { position: absolute; top: 6px; right: 8px; background: none; border: 0; color: var(--muted); font-size: 20px; line-height: 1; cursor: pointer; padding: 2px 4px; border-radius: 4px; }
+.calc-pop .calc-close:hover { color: var(--text); background: var(--surface-2); }
+.calc-head { display: flex; flex-direction: column; gap: 2px; margin: 0 20px 10px 0; }
+.calc-head .muted { font-size: 12px; }
+.calc-row { display: grid; grid-template-columns: 16px 1fr auto; gap: 8px; padding: 3px 0; align-items: baseline; }
+.calc-row .op { color: var(--muted); text-align: center; font-weight: 600; }
+.calc-row .val { font-variant-numeric: tabular-nums; text-align: right; }
+.calc-row .lbl .muted { font-size: 12px; }
+.calc-row.sub { border-top: 1px dashed var(--border); margin-bottom: 4px; color: var(--muted); }
+.calc-total { display: flex; justify-content: space-between; align-items: baseline; margin-top: 6px; padding: 8px 10px; border-radius: 8px; background: var(--accent-soft); color: var(--accent); }
+.calc-total b { font-size: 18px; }
+
+/* Mehrfachauswahl (Klassen-Filter) */
+.msel { position: relative; display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); font-weight: 600; }
+.msel-btn { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; text-align: left; font: inherit; font-size: 14px; font-weight: 400; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 7px; padding: 7px 9px; cursor: pointer; }
+.msel-btn:focus { outline: none; border-color: var(--accent); box-shadow: var(--focus); }
+.msel-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.msel-caret { color: var(--muted); font-size: 11px; }
+.msel-panel { position: absolute; top: 100%; left: 0; right: 0; margin-top: 4px; z-index: 50; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.18); padding: 6px; max-height: 300px; overflow-y: auto; display: flex; flex-direction: column; }
+.msel-panel.hidden { display: none; }
+.msel-panel .check { padding: 5px 6px; border-radius: 5px; color: var(--text); font-weight: 400; }
+.msel-panel .check:hover { background: var(--surface-2); }
+.msel-panel .msel-all { border-bottom: 1px solid var(--border); border-radius: 0; margin-bottom: 4px; padding-bottom: 7px; }
