@@ -378,7 +378,6 @@ dialog .d-foot { padding: 12px 18px; border-top: 1px solid var(--border); displa
         <div class="form-foot">
           <span class="punkte-preview" id="punktePreview"></span>
           <div class="spacer"></div>
-          <button type="button" class="btn" id="btnNewMember">Neuen Schützen anlegen</button>
           <button type="button" class="btn" id="btnReset">Leeren</button>
           <button type="submit" class="btn primary" id="btnSave">Speichern</button>
         </div>
@@ -1007,7 +1006,7 @@ function openDialog({ title, body, buttons, narrow }) {
       };
       f.appendChild(el);
     });
-    dlg.onclose = () => finish(undefined);
+    dlg.onclose = () => { if (!dlg.open) finish(undefined); }; // verspätete close-Events eines vorherigen Dialogs ignorieren
     dlg.showModal();
     const first = b.querySelector('input,select,textarea');
     if (first) first.focus(); else { const pb = f.querySelector('.primary'); if (pb) pb.focus(); }
@@ -1302,7 +1301,7 @@ $('#fSearch').addEventListener('keydown', e => {
     const exact = memberIdx.get(q);
     if (exact) pickMember(exact);
     else if (form.member) $('#fDisziplin').focus();
-    else if (q) askCreateMember(q);
+    else if (q) toast('Kein Schütze gefunden. Neue Schützen bitte auf der Seite „Mitglieder“ anlegen.', true);
   } else if (e.key === 'Escape') { $('#suggest').classList.add('hidden'); }
 });
 $('#fSearch').addEventListener('blur', () => setTimeout(() => $('#suggest').classList.add('hidden'), 150));
@@ -1602,17 +1601,25 @@ function renderStats() {
   $('#stats').innerHTML = cards.map(c => `<div class="stat"><div class="v">${c.v}</div><div class="l">${esc(c.l)}</div></div>`).join('');
 }
 
-/* Neues Mitglied (z. B. Gastschütze) direkt aus der Erfassung */
-async function askCreateMember(prefill) {
-  const isNr = /^\d+$/.test(prefill || '');
-  const m = await memberDialog({ nr: isNr ? prefill : '', nachname: isNr ? '' : (prefill || '') }, 'Neuen Schützen anlegen');
-  if (m) { pickMember(m); renderMembers(); }
-}
-$('#btnNewMember').onclick = () => askCreateMember($('#fSearch').value.trim() && !form.member ? $('#fSearch').value.trim() : '');
-
 /* =========================================================
    MITGLIEDER
    ========================================================= */
+const NEW_VEREIN = '__neu__';
+function normText(s) { return String(s || '').toLowerCase().replace(/\s+/g, ' ').trim(); }
+/* Gleicher Vor- und Nachname (Groß-/Kleinschreibung und Leerzeichen egal) und gleiches Geburtsdatum */
+function findeDoppelte(rec) {
+  if (!rec.geb) return [];
+  const k = s => normText(s).replace(/ /g, '');
+  const vn = k(rec.vorname), nn = k(rec.nachname);
+  return D.members.filter(x => k(x.vorname) === vn && k(x.nachname) === nn && String(x.geb || '') === rec.geb);
+}
+/* Nächste freie Gastnummer G001, G002, … für Schützen ohne Ausweisnummer */
+function naechsteGastNr() {
+  const belegt = new Set([...D.members.map(x => String(x.nr)), ...D.entries.map(e => String(e.nr))]);
+  let i = 1;
+  while (belegt.has('G' + String(i).padStart(3, '0'))) i++;
+  return 'G' + String(i).padStart(3, '0');
+}
 function memberDialog(m, title) {
   const isNew = !m.nr || !memberIdx.has(String(m.nr));
   const orig = m.nr;
@@ -1620,15 +1627,22 @@ function memberDialog(m, title) {
   const body = document.createElement('div');
   body.innerHTML = `
     <div class="map-grid">
-      <label class="f">Ausweis-/Schützennr.*<input id="mdNr" value="${esc(m.nr || '')}"></label>
+      <label class="f">Ausweis-/Schützennr.<input id="mdNr" value="${esc(m.nr || '')}" placeholder="leer = automatisch"></label>
       <label class="f">Vorname*<input id="mdVor" value="${esc(m.vorname || '')}"></label>
       <label class="f">Nachname*<input id="mdNach" value="${esc(m.nachname || '')}"></label>
       <label class="f">Geburtsdatum<input id="mdGeb" type="date" value="${esc(/^\d{4}-\d{2}-\d{2}$/.test(m.geb || '') ? m.geb : '')}"></label>
       <label class="f">Geschlecht<select id="mdG"><option value="M">M</option><option value="W">W</option></select></label>
-      <label class="f">Verein<input id="mdVerein" list="mdVereinList" value="${esc(m.verein || '')}"><datalist id="mdVereinList">${vereine.map(v => `<option value="${esc(v)}">`).join('')}</datalist></label>
+      <label class="f">Verein*<select id="mdVereinSel"><option value="">Bitte wählen …</option>${vereine.map(v => `<option value="${esc(v)}">${esc(v)}</option>`).join('')}<option value="${NEW_VEREIN}">＋ Neuer Verein …</option></select></label>
+      <label class="f hidden" id="mdVereinNewWrap">Neuer Verein*<input id="mdVereinNew" placeholder="Name des neuen Vereins"></label>
     </div>
-    <p class="muted small" style="margin:0">Bei Gastschützen ohne Ausweis kann eine eigene Nummer vergeben werden, z. B. G001.</p>`;
+    <p class="muted small" style="margin:0">Ohne Ausweisnummer wird automatisch eine Gastnummer vergeben (G001, G002, …).</p>`;
   body.querySelector('#mdG').value = m.geschlecht === 'W' ? 'W' : 'M';
+  const vSel = body.querySelector('#mdVereinSel'), vNew = body.querySelector('#mdVereinNew'), vWrap = body.querySelector('#mdVereinNewWrap');
+  if (m.verein && !vereine.includes(m.verein)) { vSel.value = NEW_VEREIN; vNew.value = m.verein; } else vSel.value = m.verein || '';
+  const syncVerein = () => { vWrap.classList.toggle('hidden', vSel.value !== NEW_VEREIN); };
+  vSel.onchange = () => { syncVerein(); if (vSel.value === NEW_VEREIN) vNew.focus(); };
+  syncVerein();
+  const vereinWert = () => vSel.value === NEW_VEREIN ? vNew.value.trim().replace(/\s+/g, ' ') : vSel.value;
   return openDialog({
     title: title || (isNew ? 'Mitglied hinzufügen' : 'Mitglied bearbeiten'),
     body,
@@ -1638,18 +1652,34 @@ function memberDialog(m, title) {
         label: 'Speichern', primary: true, value: 'ok',
         validate: () => {
           const nr = $('#mdNr').value.trim(), vn = $('#mdVor').value.trim(), nn = $('#mdNach').value.trim();
-          if (!nr || !vn || !nn) { toast('Nummer, Vorname und Nachname sind Pflichtfelder.', true); return false; }
-          if (nr !== String(orig || '') && memberIdx.has(nr)) { toast('Diese Nummer ist bereits vergeben.', true); return false; }
+          if (!vn || !nn) { toast('Vorname und Nachname sind Pflichtfelder.', true); return false; }
+          if (!vSel.value) { toast('Bitte einen Verein auswählen oder einen neuen anlegen.', true); vSel.focus(); return false; }
+          if (nr && nr !== String(orig || '') && memberIdx.has(nr)) { toast('Diese Nummer ist bereits vergeben.', true); return false; }
+          if (vSel.value === NEW_VEREIN && !vereinWert()) { toast('Bitte den Namen des neuen Vereins eingeben.', true); vNew.focus(); return false; }
           return true;
         }
       }
     ]
-  }).then(v => {
+  }).then(async v => {
     if (v !== 'ok') return null;
+    let verein = vereinWert();
+    const gleich = vereine.find(x => normText(x) === normText(verein));
+    if (gleich) verein = gleich; // vorhandene Schreibweise übernehmen
     const rec = {
       nr: $('#mdNr').value.trim(), vorname: $('#mdVor').value.trim(), nachname: $('#mdNach').value.trim(),
-      geb: $('#mdGeb').value || (isNew ? '' : (m.geb || '')), geschlecht: $('#mdG').value, verein: $('#mdVerein').value.trim()
+      geb: $('#mdGeb').value || (isNew ? '' : (m.geb || '')), geschlecht: $('#mdG').value, verein
     };
+    if (isNew) {
+      const dups = findeDoppelte(rec);
+      if (dups.length) {
+        const liste = dups.map(d => `<li><b>${esc(memberLabel(d))}</b> (Nr. ${esc(d.nr)}${d.verein ? ', ' + esc(d.verein) : ''})</li>`).join('');
+        const ok = await confirmDlg('Schütze bereits vorhanden',
+          `Es gibt bereits ${dups.length === 1 ? 'einen Schützen' : dups.length + ' Schützen'} mit gleichem Namen und Geburtsdatum (${esc(fmtDate(rec.geb))}):<ul style="margin:8px 0 8px 18px;padding:0">${liste}</ul>Soll der Schütze trotzdem angelegt werden?`,
+          'Trotzdem anlegen');
+        if (!ok) return memberDialog(rec, title); // zurück zum Formular, Eingaben bleiben erhalten
+      }
+    }
+    if (!rec.nr) rec.nr = naechsteGastNr();
     if (!isNew) {
       const ex = memberIdx.get(String(orig));
       Object.assign(ex, rec);

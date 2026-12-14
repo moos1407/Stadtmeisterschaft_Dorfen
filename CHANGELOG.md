@@ -22,6 +22,7 @@
   - Die gewählten Klassen werden gemeinsam in einer Rangliste gewertet. Das gilt auch bei „Nach Disziplin und Klasse trennen“ in der Ergebnisliste Ringe (Überschrift z. B. „Luftgewehr – Klassen Jun II + Jun I“).
   - Der Berichtskopf und das PDF nennen die gewählten Klassen, z. B. „Klassen Jun II, Jun I“.
   - Die Liste schließt mit Esc oder einem Klick daneben.
+- **Warnung bei doppelten Schützen.** Gibt es beim Anlegen schon einen Schützen mit gleichem Vor- und Nachnamen (Groß-/Kleinschreibung und Leerzeichen egal) und gleichem Geburtsdatum, zeigt ein Fenster die vorhandenen Einträge. Mit „Trotzdem anlegen“ wird der Schütze angelegt, mit „Abbrechen“ geht es zurück ins Formular, die Eingaben bleiben erhalten.
 
 ### Geändert
 - **Punkte werden auf ganze Zahlen gerundet**, überall in der App, in den Berichten und PDFs sowie in der Mannschaftswertung.
@@ -31,6 +32,11 @@
 - Die Vorschau in der Erfassung zeigt die Rechnung mit dem Teilerfaktor an.
 - Das Standardlogo wurde aktualisiert.
 - **Heller Modus ist Standard.** Beim ersten Öffnen startet die App immer hell, unabhängig von der Systemeinstellung. Der Umschalter oben rechts merkt sich weiterhin die eigene Wahl.
+- **Neue Schützen nur noch über die Seite „Mitglieder“.** Der Button „Neuen Schützen anlegen“ auf der Erfassung-Seite ist entfernt. Wird in der Erfassung ein unbekannter Name oder eine unbekannte Nummer mit Enter bestätigt, erscheint nur noch ein Hinweis, den Schützen unter „Mitglieder“ anzulegen.
+- **Verein im Dialog „Mitglied hinzufügen“ als Auswahlliste.** Alle vorhandenen Vereine stehen zur Auswahl. Über „＋ Neuer Verein …“ erscheint ein Eingabefeld für einen neuen Verein. Wird dabei ein vorhandener Verein nur anders geschrieben (Groß-/Kleinschreibung, Leerzeichen), wird die vorhandene Schreibweise übernommen.
+
+### Behoben
+- Folgt ein Dialog direkt auf einen anderen, wurde er sofort wieder geschlossen. Das ist behoben.
 
 ### Hinweise zum Umstieg von v0.1
 - Die App selbst enthält keine Daten und startet leer. Daten, die man schon einmal geladen hat (z. B. die Test-Sicherung), liegen im Browser und bleiben dort, bis man sie unter *Einstellungen → Alles zurücksetzen* löscht.
